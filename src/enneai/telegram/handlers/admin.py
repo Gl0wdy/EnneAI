@@ -78,17 +78,6 @@ async def admin_handler(message: Message):
 	)
 
 
-@admin_router.message(fsm.CommandStates.waiting_for_newsletter)
-async def send_newsletter(message: Message, state: FSMContext):
-	users = await user_rep.get_all()
-	tasks = (message.copy_to(u.id) for u in users)
-	result = await asyncio.gather(*tasks, return_exceptions=True)
-
-	succesful_count = len((r for r in result if not isinstance(r, Exception)))
-	await message.answer(f'Успешно разослано {succesful_count} пользователям.')
-	await state.clear()
-
-
 @admin_router.callback_query(F.data.startswith('admin:'))
 async def admin_callback_handler(callback: CallbackQuery, state: FSMContext, bot: Bot):
 	if callback.from_user is None or not is_admin(callback.from_user.id):
@@ -112,11 +101,6 @@ async def admin_callback_handler(callback: CallbackQuery, state: FSMContext, bot
 		await callback.message.edit_text(
 			await build_users_report(),
 			reply_markup=admin_kb.back_keyboard,
-		)
-	elif action == 'newsletter':
-		await callback.message.edit_text(
-			'Пришлите сообщение, которое хотите разослать всем пользователям:',
-			reply_markup=admin_kb.back_keyboard
 		)
 	elif action == 'infographic':
 		users = await user_rep.get_all()
@@ -147,9 +131,6 @@ async def admin_callback_handler(callback: CallbackQuery, state: FSMContext, bot
 async def broadcast_handler(message: Message, state: FSMContext, bot: Bot):
 	if message.from_user is None or not is_admin(message.from_user.id):
 		return
-	if message.text is None or not message.text.strip():
-		await message.answer('Нужен текст сообщения или /cancel для отмены.')
-		return
 	if message.text.strip().lower() == '/cancel':
 		await state.clear()
 		await message.answer('Рассылка отменена.', reply_markup=admin_kb.main_keyboard)
@@ -160,7 +141,7 @@ async def broadcast_handler(message: Message, state: FSMContext, bot: Bot):
 	failed = 0
 	for user in users:
 		try:
-			await bot.send_message(user.id, message.text, parse_mode=None)
+			await message.copy_to(user.id)
 			sent += 1
 		except TelegramAPIError:
 			failed += 1
