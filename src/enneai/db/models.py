@@ -29,6 +29,7 @@ class User(Document):
     request_limit: int = 15
     request_remain: int = 15
     burmaldate: date = Field(default_factory=lambda: datetime.now(timezone.utc).date())
+    questionnaire_date: date | None = None
     encrypted_key: str = ""
 
     messages: list[BackLink["UserMessage"]] = Field(

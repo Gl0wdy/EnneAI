@@ -1,4 +1,5 @@
 from pathlib import Path
+from io import BytesIO
 import json
 
 
@@ -13,6 +14,34 @@ def find_project_root() -> Path:
 
 
 PROJECT_ROOT = find_project_root()
+
+
+def extract_document_text(content: bytes, filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+
+    if suffix == ".docx":
+        from docx import Document
+
+        document = Document(BytesIO(content))
+        parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        parts.extend(
+            " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+            for table in document.tables
+            for row in table.rows
+            if any(cell.text.strip() for cell in row.cells)
+        )
+    elif suffix == ".pdf":
+        import pymupdf
+
+        document = pymupdf.open(stream=content, filetype="pdf")
+        try:
+            parts = [page.get_text() for page in document]
+        finally:
+            document.close()
+    else:
+        raise ValueError(f"Unsupported document format: {suffix or '<none>'}")
+
+    return "\n\n".join(part for part in parts if part.strip())
 
 
 def _load_docx(path: Path) -> str:

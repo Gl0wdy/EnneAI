@@ -1,3 +1,6 @@
+from datetime import datetime as dt, timezone
+from io import BytesIO
+
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InputRichMessage, ReplyKeyboardRemove
 from aiogram.enums import ChatType
@@ -28,10 +31,9 @@ from enneai.config import OPENROUTER_API_KEY, ENCRYPTION_KEY, TELEGRAM_ADMIN_ID
 from enneai.utils.openrouter import check_openrouter_key
 from enneai.utils.encryption import Encryptor
 from enneai.utils.lang import is_not_english
+from enneai.utils.reader import extract_document_text
 from enneai.scraper import scraper
 from enneai.utils.logger import logger
-
-from datetime import datetime as dt, timezone
 
 if not OPENROUTER_API_KEY:
     raise ValueError("OPENROUTER_API_KEY is not set in the environment variables.")
@@ -61,7 +63,7 @@ async def start_handler(message: Message):
         " и интерпретировать её с помощью LLM, например, типируя его по ответам на вопросы.\n"
         "Модуль *Юнга* существует только и только для того, чтобы типировать различного рода fictionю." 
         " (персонажи из сериалов, книг, музыку и прочий контент). Эти два модуля **не взаимозаменяемы** и в их основе лежит абсолютно разный подход.\n\n"
-        "Просто напиши мне свой вопрос!"
+        "Просто напиши мне свой вопрос или отправь PDF/DOCX с опросником (один файл в день)."
     )
 
     await message.answer_rich(
@@ -123,6 +125,7 @@ async def clear_confirmation_handler(message: Message, state: FSMContext):
     )
 )
 async def show_profile_handler(message: Message, user: User):
+    questionnaires_left = int(user.questionnaire_date != dt.now(timezone.utc).date())
     content = Text(
         CustomEmojis.account,
         " Это вы, ",
@@ -132,7 +135,9 @@ async def show_profile_handler(message: Message, user: User):
         "\n",
         "> осталось ",
         Italic(f"{user.request_remain}/{user.request_limit}"),
-        " запросов на сегодня."
+        " запросов на сегодня.\n> опросников сегодня: ",
+        Italic(f"{questionnaires_left}/1"),
+        "."
     )
 
     await message.answer(**content.as_kwargs())
@@ -309,7 +314,7 @@ async def get_chat_history(user_id: int | None = None, group_id: int | None = No
 
     return chat_history
 
-@router.message(and_f(F.text, F.chat.type == ChatType.PRIVATE))
+@router.message(and_f(or_f(F.text, F.document), F.chat.type == ChatType.PRIVATE))
 async def request_handler(
     message: Message, 
     user: User, 
@@ -324,8 +329,24 @@ async def request_handler(
         await state.set_state(fsm.ProfileStates.waiting_for_confirmation)
         return
 
-    if user.burmaldate != dt.now(timezone.utc).date():
-        user.request_remain = user.request_remain
+    today = dt.now(timezone.utc).date()
+    if user.burmaldate != today:
+        user.request_remain = user.request_limit
+        user.burmaldate = today
+        await user.save()
+
+    query = message.text or ""
+    if message.document:
+        filename = message.document.file_name or ""
+        if message.document.file_size is not None and message.document.file_size > 20 * 1024 * 1024:
+            await message.answer("Файл слишком большой. Максимальный размер — 20 МБ.")
+            return
+        if not filename.lower().endswith((".pdf", ".docx")):
+            await message.answer("Поддерживаются только файлы PDF и DOCX.")
+            return
+        if user.id != TELEGRAM_ADMIN_ID and user.questionnaire_date == today:
+            await message.answer("Вы уже отправляли опросник сегодня. Попробуйте завтра.")
+            return
 
     if user.request_remain == 0 and user.id != TELEGRAM_ADMIN_ID:
         text = f'*Ваш лимит запросов на сегодня был исчерпан* ({user.request_limit}). Лимиты сбрасываются в 03:00 по МСК.'
@@ -335,6 +356,27 @@ async def request_handler(
         else:
             await message.answer(text)
         return
+
+    if message.document:
+        try:
+            file_content = await message.bot.download(message.document, destination=BytesIO())
+            if file_content is None:
+                raise RuntimeError("Telegram не вернул содержимое файла.")
+            document_text = extract_document_text(file_content.getvalue(), message.document.file_name or "")
+        except Exception as exc:
+            logger.exception("Error reading document from user %s: %s", user.id, exc)
+            await message.answer("Не удалось прочитать файл. Проверьте, что PDF/DOCX не повреждён.")
+            return
+
+        if not document_text.strip():
+            await message.answer("В файле не найден текст. Проверьте, что PDF содержит текстовый слой.")
+            return
+
+        caption = message.caption.strip() if message.caption else ""
+        query = f"{caption}\n\n{document_text}".strip()
+        if user.id != TELEGRAM_ADMIN_ID:
+            user.questionnaire_date = today
+            await user.save()
 
     chat_history = await get_chat_history(user.id)
     await state.set_state(fsm.ProfileStates.in_progress)
@@ -351,7 +393,7 @@ async def request_handler(
                     rag_query = await keychain.rotate(
                         naranjo.requery,
                         typology=user.settings.system,
-                        query=message.text,
+                        query=query,
                         history=chat_history
                     )
                     api_calls += 1
@@ -360,12 +402,12 @@ async def request_handler(
                     else:
                         await msg.edit_text(f'Уточняю информацию по запросу _"{rag_query}"_. Формирую ответ...')
                 else:
-                    rag_query = message.text
+                    rag_query = query
                 
                 rag_data, chunks = await keychain.rotate(
                     naranjo.response,
                     rag_query=rag_query,
-                    query=message.text,
+                    query=query,
                     history=chat_history,
                     typology=user.settings.system,
                     stream=True,
@@ -374,13 +416,13 @@ async def request_handler(
                 api_calls += 1
 
             case 'jung':
-                if is_not_english(message.text):
+                if is_not_english(query):
                     content = Text(CustomEmojis.warning, " Полезный совет: пиши имя нужного тебе персонажа на латинице (будет лучше индексация -> лучше и ответ)\n:3")
                     await message.answer(**content.as_kwargs())
 
                 content = Text(CustomEmojis.rika_thinking, " Юнг углубляется в ваш piece of media...")
                 msg = await message.answer(**content.as_kwargs())
-                web_text = await scraper(message.text)
+                web_text = await scraper(query)
                 await msg.edit_text('*Найдена информация по вашему запросу*. Один момент...')
 
                 if user.settings.requery:
@@ -395,12 +437,12 @@ async def request_handler(
                 else:
                     content = Text(CustomEmojis.warning, ' Предупреждение: работа Юнга может значительно ухудшиться с выключенным requery.\nСменить это можно в /settings')
                     await message.answer(**content.as_kwargs())
-                    rag_query = message.text
+                    rag_query = query
                 
                 rag_data, chunks = await keychain.rotate(
                     jung.response,
                     web_text=web_text,
-                    query=message.text,
+                    query=query,
                     history=chat_history,
                     typology=user.settings.system,
                     stream=True,
@@ -418,7 +460,7 @@ async def request_handler(
 
         await message_rep.create(
             user_id=user.id,
-            user_query=message.text,
+            user_query=query,
             response=response,
             rag_context=rag_data.text,
             system=user.settings.system
@@ -443,7 +485,7 @@ async def request_handler(
             logger.exception("Error generating response for user %s: %s", user.id, exc)
     finally:
         await state.clear()
-        user.burmaldate = dt.now(timezone.utc).date()
+        user.burmaldate = today
         await user.save()
 
 

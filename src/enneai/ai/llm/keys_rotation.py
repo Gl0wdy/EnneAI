@@ -34,4 +34,5 @@ class KeyRotator:
                 return await fn(*args, api_key=key, **kwargs)
             except Exception as exc:
                 last_error = exc
-        raise last_error
+        if last_error:
+            raise last_error
