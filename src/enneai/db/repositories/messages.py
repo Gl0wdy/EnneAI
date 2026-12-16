@@ -32,21 +32,26 @@ class TrimmedHistoryMixin:
         await self.model.find(In(self.model.id, [m.id for m in oldest])).delete()
 
 
+def _link_id(value):
+    ref = getattr(value, "ref", None)
+    return ref.id if ref is not None else value.id
+
+
 class UserMessageRepository(TrimmedHistoryMixin, RepositoryABC[UserMessage]):
     model = UserMessage
 
     def _owner_filter(self, instance: UserMessage):
-        return self.model.user_id == instance.user_id
+        return self.model.user.id == _link_id(instance.user)
 
     async def clear_history(self, user_id: int) -> None:
-        await self.model.find(self.model.user_id == user_id).delete()
+        await self.model.find(self.model.user.id == user_id).delete()
 
 
 class GroupMessageRepository(TrimmedHistoryMixin, RepositoryABC[GroupMessage]):
     model = GroupMessage
 
     def _owner_filter(self, instance: GroupMessage):
-        return self.model.group.id == instance.group.ref.id
+        return self.model.group.id == _link_id(instance.group)
 
     async def clear_history(self, group_id: int) -> None:
         await self.model.find(self.model.group.id == group_id).delete()

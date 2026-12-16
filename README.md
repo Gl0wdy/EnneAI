@@ -219,6 +219,29 @@ data/
 
 ## Разработка и отладка
 
+### Быстрый перезапуск при изменении кода
+
+Не пересобирайте образ на каждое изменение. Есть два удобных варианта:
+
+1. **Бот в Docker с авто-перезапуском** (исходники примонтированы в контейнер):
+
+```bash
+docker compose up -d --build   # один раз (или после изменения зависимостей)
+docker compose watch           # следит за ./src и сам перезапускает бота
+```
+
+Либо вручную после правок: `docker compose restart bot` — без пересборки образа.
+
+2. **Бот локально, инфраструктура в Docker** (самый быстрый вариант):
+
+```bash
+docker compose up -d mongo qdrant
+MONGO_URI=mongodb://localhost:27018 QDRANT_URL=http://localhost:6333 \
+  uv run --no-sync python -m enneai.main
+```
+
+Зависимости ставятся один раз через `uv sync`; при изменении `pyproject.toml`/`uv.lock` пересоберите образ (`docker compose build bot`) или обновите локальное окружение (`uv sync`).
+
 ### Запуск тестов
 
 ```bash

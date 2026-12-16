@@ -6,7 +6,8 @@ from collections.abc import AsyncIterator
 
 from enneai.utils.reader import load_file
 
-from enneai.config import OPENROUTER_ENDPOINT, OPENROUTER_PRIMARY_MODEL, OPENROUTER_SECONDARY_MODEL
+from enneai.config import OPENROUTER_ENDPOINT
+from enneai.ai.llm.settings import get_primary_model, get_secondary_model
 from enneai.utils.logger import logger
 
 
@@ -15,7 +16,7 @@ class ChatClient(abc.ABC):
         self,
         prompt: str,
         requery_prompt: str | None = None,
-        model: str | None = OPENROUTER_PRIMARY_MODEL,
+        model: str | None = None,
         corr: str | None = None
     ):
 
@@ -57,11 +58,17 @@ class ChatClient(abc.ABC):
         self,
         rag_context: str,
         context: str,
+        username: str = "",
+        typologies: str = "",
+        questionnaire: str = "",
     ) -> str:
         return self.prompt.substitute(
             RAG=rag_context,
             CONTEXT=context,
-            CORR=self.corr
+            CORR=self.corr,
+            USERNAME=username or "Not specified",
+            TYPOLOGIES=typologies or "Not specified",
+            QUESTIONNAIRE=questionnaire,
         )
 
     def _build_headers(self, api_key: str | None) -> dict:
@@ -80,7 +87,7 @@ class ChatClient(abc.ABC):
         max_tokens: int | None = None
     ) -> dict:
         payload = {
-            "model": model or self.model,
+            "model": model or self.model or get_primary_model(),
             "messages": messages,
             "stream": stream,
             "reasoning": {
@@ -95,7 +102,7 @@ class ChatClient(abc.ABC):
         self, 
         messages: list[dict], 
         api_key: str | None = None,
-        model: str | None = OPENROUTER_PRIMARY_MODEL,
+        model: str | None = None,
         reasoning: bool = True,
         reasoning_effort: str = "medium",
         max_tokens: int | None = None
@@ -153,6 +160,7 @@ class ChatClient(abc.ABC):
         reasoning_effort: str = "medium",
         max_tokens: int | None = None
     ) -> str:
+        # model=None resolves to the globally configured primary model in _build_payload
         headers = self._build_headers(api_key)
         payload = self._build_payload(
             messages, 
@@ -192,14 +200,14 @@ class ChatClient(abc.ABC):
         )
 
         messages = [
-            {'roСle': 'system', 'content': prompt},
+            {'role': 'system', 'content': prompt},
             {'role': 'user', 'content': query}
         ]
 
         response = await self.get_discrete(
             messages,
             api_key=api_key,
-            model=OPENROUTER_SECONDARY_MODEL,
+            model=get_secondary_model(),
             reasoning=False,
             max_tokens=120
         )

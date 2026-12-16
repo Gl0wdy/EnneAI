@@ -7,6 +7,7 @@ class CommandStates(StatesGroup):
 
 class AdminStates(StatesGroup):
     waiting_for_broadcast = State()
+    waiting_for_model = State()
 
 
 class ProfileStates(StatesGroup):

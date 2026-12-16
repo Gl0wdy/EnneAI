@@ -1,5 +1,9 @@
+import asyncio
+from io import BytesIO
+from pathlib import Path
+
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InputRichMessage, ReplyKeyboardRemove
+from aiogram.types import Message, CallbackQuery, InputRichMessage, ReplyKeyboardRemove, ChatMemberUpdated
 from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandStart, or_f, and_f
 from aiogram.fsm.context import FSMContext
@@ -17,6 +21,13 @@ from enneai.db.repositories import (
 )
 from enneai.ai.modules.naranjo.response import Naranjo
 from enneai.ai.modules.jung.response import Jung
+from enneai.ai.modules.questionnaire.response import (
+    DIRECT_QUESTIONNAIRE_LIMIT,
+    condense_questionnaire,
+    hypothesize_questionnaire,
+    questionnaire as questionnaire_model,
+    retrieve_questionnaire_context,
+)
 from enneai.ai.llm.keys_rotation import KeyRotator
 
 import enneai.telegram.fsm as fsm
@@ -30,6 +41,13 @@ from enneai.utils.encryption import Encryptor
 from enneai.utils.lang import is_not_english
 from enneai.scraper import scraper
 from enneai.utils.logger import logger
+from enneai.utils.questionnaire import (
+    MAX_DOCUMENT_BYTES,
+    SUPPORTED_DOCUMENT_EXTENSIONS,
+    extract_questionnaire_text,
+    find_google_docs_url,
+    read_google_docs_questionnaire,
+)
 
 from datetime import datetime as dt, timezone
 
@@ -39,6 +57,10 @@ if not OPENROUTER_API_KEY:
 naranjo = Naranjo()
 jung = Jung()
 router = Router(name='user')
+
+
+def has_google_docs_link(message: Message) -> bool:
+    return find_google_docs_url(message.text) is not None
 message_rep = UserMessageRepository()
 group_rep = GroupMessageRepository()
 user_rep = UserRepository()
@@ -61,6 +83,7 @@ async def start_handler(message: Message):
         " и интерпретировать её с помощью LLM, например, типируя его по ответам на вопросы.\n"
         "Модуль *Юнга* существует только и только для того, чтобы типировать различного рода fictionю." 
         " (персонажи из сериалов, книг, музыку и прочий контент). Эти два модуля **не взаимозаменяемы** и в их основе лежит абсолютно разный подход.\n\n"
+        "Также можешь прислать *опросник* файлом (PDF, DOCX, TXT, MD) или ссылкой на Google Docs — я разберу его и попробую тебя типировать.\n\n"
         "Просто напиши мне свой вопрос!"
     )
 
@@ -132,7 +155,9 @@ async def show_profile_handler(message: Message, user: User):
         "\n",
         "> осталось ",
         Italic(f"{user.request_remain}/{user.request_limit}"),
-        " запросов на сегодня."
+        " запросов и ",
+        Italic(f"{user.questionnaire_remain}/{user.questionnaire_limit}"),
+        " опросников на сегодня."
     )
 
     await message.answer(**content.as_kwargs())
@@ -188,7 +213,7 @@ async def wait_for_key_handler(message: Message, user: User, state: FSMContext):
     if user.encrypted_key:
         text = 'Вы уже зарегистрировали свой ключ. Если хотите поменять его, просто пришлите новый.'
     else:
-        text = 'Зарегистрируйте свой ключ [здесь](https://openrouter.ai/workspaces/default/keys) и пришлите его ниже ("бурмалда" для отмены).'
+        text = 'Зарегистрируйте свой ключ [здесь](https://openrouter.ai/workspaces/default/keys) и пришлите его ниже.'
 
     await state.set_state(fsm.CommandStates.waiting_for_key)
     await message.answer(text, reply_markup=user_kb.register_key_keyboard)
@@ -247,7 +272,7 @@ async def custom_username_handler(message: Message, state: FSMContext, user: Use
         return
 
     await message.answer(
-        '1. Как к вам обращаться? Введите никнейм (или "бурмалда" для отмены).',
+        '1. Как к вам обращаться? Введите никнейм.',
         reply_markup=user_kb.build_username_keyboard(message.from_user.full_name)
     )
     await state.set_state(fsm.ProfileStates.waiting_for_username)
@@ -269,7 +294,7 @@ async def custom_username_handler(message: Message, user: User, state: FSMContex
 
 @router.message(fsm.ProfileStates.waiting_for_typologies)
 async def custom_typologies_handler(message: Message, user: User, state: FSMContext):
-    if message.text != 'бурмалда':
+    if message.text.lower() != 'скип':
         user.typologies = message.text
     else:
         user.typologies = 'Не указаны'
@@ -277,9 +302,26 @@ async def custom_typologies_handler(message: Message, user: User, state: FSMCont
     await user.save()
 
     await message.answer(
-        'Ваши предыдущие ответы повлияют на работу бота.\nПосмотреть ваши текущие данные можно с помощью /profile. Хорошего пользования!\n_Заполнить заново - /persona_'
+        'Ваши предыдущие ответы повлияют на работу бота.\nПосмотреть ваши текущие данные можно с помощью /profile. Хорошего пользования!\n_Заполнить заново - /persona_',
+        reply_markup=user_kb.main_menu_keyboard
     )
     await state.clear()
+
+
+@router.my_chat_member(F.new_chat_member.status == "member")
+async def new_chat_handler(event: ChatMemberUpdated):
+    await event.answer(
+        (
+            'Привет! Я типологический бот *Клаудио Наранхо*.\n'
+            'Я храню историю чата (последние 150 сообщений, которые были написаны *после* моего добавления в группу) '
+            'и на их основе могу типировать участников, проводить интерактивы и отвечать на вопросы в своём обычном режиме.\n'
+            'Если вам нужна более высокая точность ответов, лучше напишите мне в ЛС.'
+            'Чтобы спросить у меня что-нибудь, напиши "@typologyAIbot" и свой запрос.\n'
+            'Настройки бота (флудвейт, алиасы и прочее) доступны через /settings.\n'
+            'Сам бот работает *только с одной типологией одновременно*. Ее можно выбрать через /settings в ЛС (потому что для каждого выбранная типология индивидуальна, даже в групповом чате.)\n\n'
+            '❗️*Перед началом нужно обязательно выдать Наранхо права администратора.*'
+        )
+    )
 
 
 # =========== ХЭНДЛЕРЫ ЗАПРОСОВ ================
@@ -289,9 +331,9 @@ async def get_chat_history(user_id: int | None = None, group_id: int | None = No
         raise RuntimeError("Either a user id or a group id is required. Cannot use both.")
 
     if user_id:
-        chat = await message_rep.get_all(**{UserMessage.user.id == user_id})
+        chat = await message_rep.get_all(UserMessage.user.id == user_id)
     if group_id:
-        chat = await group_rep.get_all(**{GroupMessage.group.id == group_id})
+        chat = await group_rep.get_all(GroupMessage.group.id == group_id)
 
     chat_history = []
     for msg in chat:
@@ -309,6 +351,146 @@ async def get_chat_history(user_id: int | None = None, group_id: int | None = No
 
     return chat_history
 
+
+async def _process_questionnaire(
+    message: Message,
+    user: User,
+    state: FSMContext,
+    keychain: KeyRotator,
+    *,
+    filename: str,
+    load_text,
+):
+    if user.id != TELEGRAM_ADMIN_ID and user.questionnaire_remain <= 0:
+        await message.answer(
+            f'*Лимит опросников на сегодня исчерпан* ({user.questionnaire_limit}). '
+            'Лимиты обновляются раз в сутки.'
+        )
+        return
+
+    await state.set_state(fsm.ProfileStates.in_progress)
+    status = await message.answer('Читаю опросник...')
+    try:
+        text = await load_text()
+        if len(text) > DIRECT_QUESTIONNAIRE_LIMIT:
+            await status.edit_text('Опросник большой, разбираю его по фрагментам...')
+        content = await condense_questionnaire(text, keychain)
+
+        await status.edit_text('Определяю предполагаемые типы...')
+        _, queries = await hypothesize_questionnaire(
+            content,
+            keychain=keychain,
+            typology=user.settings.system,
+            username=user.username,
+            typologies=user.typologies,
+        )
+
+        await status.edit_text('Ищу материалы по предполагаемым типам в базе знаний...')
+        rag_data = await retrieve_questionnaire_context(queries, user.settings.system)
+
+        await status.edit_text('Формирую итоговый разбор...')
+        chunks = await keychain.rotate(
+            questionnaire_model.response,
+            questionnaire=content,
+            rag_data=rag_data,
+            typology=user.settings.system,
+            username=user.username,
+            typologies=user.typologies,
+            stream=True,
+            reasoning_effort=user.settings.reasoning,
+        )
+        telegram_stream = TelegramStream(message.bot, message.chat.id)
+        response = await telegram_stream.stream(chunks)
+        if not response:
+            raise RuntimeError('Модель вернула пустой ответ.')
+        try:
+            await status.delete()
+        except Exception:
+            pass
+
+        await message_rep.create(
+            user=user.id,
+            user_query=f'[Опросник: {filename}]',
+            response=response,
+            rag_context=rag_data.text,
+            system=user.settings.system,
+        )
+        if user.id != TELEGRAM_ADMIN_ID:
+            user.questionnaire_remain = max(0, user.questionnaire_remain - 1)
+    except Exception as exc:
+        try:
+            await status.delete()
+        except Exception:
+            pass
+        await message.answer(
+            f'Произошла ошибка при обработке опросника: {exc}',
+            parse_mode=None
+        )
+        logger.exception("Error processing questionnaire for user %s: %s", user.id, exc)
+    finally:
+        await state.clear()
+        user.burmaldate = dt.now(timezone.utc).date()
+        await user.save()
+
+
+@router.message(and_f(F.document, F.chat.type == ChatType.PRIVATE))
+async def questionnaire_document_handler(
+    message: Message,
+    user: User,
+    state: FSMContext,
+    keychain: KeyRotator,
+):
+    document = message.document
+    filename = document.file_name or 'questionnaire'
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUPPORTED_DOCUMENT_EXTENSIONS:
+        await message.answer(
+            'Неподдерживаемый формат файла. Пришли опросник в PDF, DOCX, TXT или MD.'
+        )
+        return
+    if document.file_size and document.file_size > MAX_DOCUMENT_BYTES:
+        await message.answer('Файл слишком большой. Максимальный размер — 20 МБ.')
+        return
+
+    async def load_text() -> str:
+        buffer = BytesIO()
+        await message.bot.download(document, destination=buffer)
+        return await asyncio.to_thread(
+            extract_questionnaire_text,
+            filename,
+            buffer.getvalue(),
+        )
+
+    await _process_questionnaire(
+        message,
+        user,
+        state,
+        keychain,
+        filename=filename,
+        load_text=load_text,
+    )
+
+
+@router.message(and_f(F.text, F.chat.type == ChatType.PRIVATE, has_google_docs_link))
+async def questionnaire_google_docs_handler(
+    message: Message,
+    user: User,
+    state: FSMContext,
+    keychain: KeyRotator,
+):
+    async def load_text() -> str:
+        return await read_google_docs_questionnaire(message.text)
+
+    await _process_questionnaire(
+        message,
+        user,
+        state,
+        keychain,
+        filename='Google Docs',
+        load_text=load_text,
+    )
+
+
 @router.message(and_f(F.text, F.chat.type == ChatType.PRIVATE))
 async def request_handler(
     message: Message, 
@@ -323,9 +505,6 @@ async def request_handler(
         )
         await state.set_state(fsm.ProfileStates.waiting_for_confirmation)
         return
-
-    if user.burmaldate != dt.now(timezone.utc).date():
-        user.request_remain = user.request_remain
 
     if user.request_remain == 0 and user.id != TELEGRAM_ADMIN_ID:
         text = f'*Ваш лимит запросов на сегодня был исчерпан* ({user.request_limit}). Лимиты сбрасываются в 03:00 по МСК.'
@@ -368,6 +547,8 @@ async def request_handler(
                     query=message.text,
                     history=chat_history,
                     typology=user.settings.system,
+                    username=user.username,
+                    typologies=user.typologies,
                     stream=True,
                     reasoning_effort=user.settings.reasoning
                 )
@@ -403,6 +584,8 @@ async def request_handler(
                     query=message.text,
                     history=chat_history,
                     typology=user.settings.system,
+                    username=user.username,
+                    typologies=user.typologies,
                     stream=True,
                     reasoning_effort=user.settings.reasoning
                 )
@@ -417,7 +600,7 @@ async def request_handler(
         response = await telegram_stream.stream(chunks)
 
         await message_rep.create(
-            user_id=user.id,
+            user=user.id,
             user_query=message.text,
             response=response,
             rag_context=rag_data.text,
@@ -470,7 +653,7 @@ async def group_request_handler(
         if query.lower().startswith('@' + alias.lower()):
             mentioned = True
             break
-
+    
     if not mentioned:
         await group_rep.create(
             group=group,
@@ -481,6 +664,10 @@ async def group_request_handler(
             system=user.settings.system
         )
     else:
+        until_last_request = (dt.now(timezone.utc) - group.last_request).seconds()
+        if until_last_request < group.floodwait:
+            await message.answer(f'Ограничение на весь чат: подождите {group.floodwait - until_last_request} секунд')
+            return
         messages = await group_rep.get_all()
         chat_history = get_chat_history(messages)
         api_calls = 0
@@ -511,6 +698,8 @@ async def group_request_handler(
                 query=message.text,
                 history=chat_history,
                 typology=user.settings.system,
+                username=user.username,
+                typologies=user.typologies,
                 reasoning_effort=user.settings.reasoning
             )
             api_calls += 1

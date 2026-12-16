@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 
 from enneai.ai.modules.chat import ChatClient
-from enneai.config import OPENROUTER_PRIMARY_MODEL
 
 
 @dataclass(slots=True)
@@ -12,7 +11,7 @@ class WebContext:
 class Jung(ChatClient):
     def __init__(
         self,
-        model: str | None = OPENROUTER_PRIMARY_MODEL,
+        model: str | None = None,
     ):
         super().__init__(
             prompt="data/prompts/jung.txt",
@@ -27,11 +26,15 @@ class Jung(ChatClient):
         web_text: str,
         history: list[dict],
         typology: str | None = "null",
+        username: str = "",
+        typologies: str = "",
     ) -> tuple[WebContext, list[dict]]:
         prompt = self.prompt.substitute(
             SUBJECT=web_text or "None",
             CONTEXT=self.get_context(typology),
-            CORR=self.corr
+            CORR=self.corr,
+            USERNAME=username or "Not specified",
+            TYPOLOGIES=typologies or "Not specified",
         )
 
         return WebContext(text=(web_text or "None")), [
@@ -52,6 +55,8 @@ class Jung(ChatClient):
         web_text: str,
         history: list[dict],
         typology: str | None = "null",
+        username: str = "",
+        typologies: str = "",
         stream: bool = False,
         api_key: str | None = None,
         model: str | None = None,
@@ -63,6 +68,8 @@ class Jung(ChatClient):
             web_text=web_text,
             history=history,
             typology=typology,
+            username=username,
+            typologies=typologies,
             **kwargs,
         )
 

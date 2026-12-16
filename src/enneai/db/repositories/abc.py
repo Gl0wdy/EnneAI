@@ -38,8 +38,14 @@ class RepositoryABC(ABC, Generic[T]):
             )
 
     async def get_all(
-        self, 
-        **kwargs
+        self,
+        *conditions,
+        **kwargs,
     ) -> list[T]:
-        messages = await self.model.find(kwargs).to_list()
+        if conditions:
+            messages = await self.model.find(*conditions).to_list()
+        elif kwargs:
+            messages = await self.model.find(kwargs).to_list()
+        else:
+            messages = await self.model.find_all().to_list()
         return messages

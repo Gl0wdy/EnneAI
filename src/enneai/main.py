@@ -16,6 +16,7 @@ from enneai.db import MongoDB
 from enneai.db.repositories import UserRepository
 from enneai.ai.rag.query import warmup
 from enneai.ai.llm.keys_rotation import KeyRotator
+from enneai.ai.llm.settings import load_model_settings
 from enneai.utils.encryption import Encryptor
 
 from enneai.utils.logger import logger
@@ -83,6 +84,7 @@ async def main():
         UserMiddleware()
     ) 
     await mongo.init()
+    await load_model_settings()
     encryptor = Encryptor(ENCRYPTION_KEY)
     user_repo = UserRepository()
     mongo_keys = await load_api_keys(user_repo, encryptor)

@@ -22,6 +22,12 @@ $RAG
 Context data:
 $CONTEXT
 
+User profile (belongs to the author of the current request):
+Name: $USERNAME
+Typologies: $TYPOLOGIES
+
+Use the profile only for personalization: address the user by name when natural, and take their typologies into account when relevant. Do not treat the profile as verified facts or mention it unnecessarily.
+
 Language:
 Always respond in the same language as the user's query.
 Adapt your terminology, phrasing, and style naturally to the language of the user's request. If the user switches languages, switch your response language accordingly.

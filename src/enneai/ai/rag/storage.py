@@ -72,7 +72,7 @@ async def ensure_collection() -> None:
     client = await get_client()
 
     if not await client.collection_exists(COLLECTION_NAME):
-        logger.info("Creating Qdrant collection %r", COLLECTION_NAME)
+        logger.info(f"Creating Qdrant collection {COLLECTION_NAME!r}")
         await client.create_collection(
             collection_name=COLLECTION_NAME,
             vectors_config={
@@ -185,7 +185,8 @@ async def upsert_document_chunks(
         p["embedded_text"] = _build_embedded_text(p["headings"], p["text"])
 
     total = 0
-    for start in range(0, len(prepared), batch_size):
+    total_batches = (len(prepared) + batch_size - 1) // batch_size
+    for batch_index, start in enumerate(range(0, len(prepared), batch_size), start=1):
         batch = prepared[start : start + batch_size]
         if not batch:
             continue
@@ -228,9 +229,26 @@ async def upsert_document_chunks(
 
         await client.upsert(collection_name=COLLECTION_NAME, points=points, wait=True)
         total += len(points)
-        logger.info("Upserted %d chunks for book_id=%r", len(points), metadata.book_id)
+        logger.info(
+            f"Upserted {len(points)} chunks for book_id={metadata.book_id!r} "
+            f"(batch {batch_index}/{total_batches}, {total}/{len(prepared)})"
+        )
 
     return total
+
+
+async def book_exists(book_id: str) -> bool:
+    client = await get_client()
+    if not await client.collection_exists(COLLECTION_NAME):
+        return False
+    result = await client.count(
+        collection_name=COLLECTION_NAME,
+        count_filter=qm.Filter(
+            must=[qm.FieldCondition(key="book_id", match=qm.MatchValue(value=book_id))]
+        ),
+        exact=True,
+    )
+    return result.count > 0
 
 
 async def delete_book(book_id: str) -> None:

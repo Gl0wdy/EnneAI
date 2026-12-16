@@ -1,4 +1,5 @@
 from typing import Any, Awaitable, Callable
+from datetime import datetime as dt, timezone
 
 from enneai.db.repositories import UserRepository
 
@@ -22,6 +23,11 @@ class UserMiddleware(BaseMiddleware):
                 id=user_id,
                 username=event.from_user.username
             )
+        elif user.burmaldate != dt.now(timezone.utc).date():
+            user.request_remain = user.request_limit
+            user.questionnaire_remain = user.questionnaire_limit
+            user.burmaldate = dt.now(timezone.utc).date()
+            await user.save()
 
         data['user'] = user
 
