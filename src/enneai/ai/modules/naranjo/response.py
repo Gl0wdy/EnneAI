@@ -1,6 +1,5 @@
 from enneai.ai.modules.chat import ChatClient
 from enneai.ai.rag import retrieve, RagContext
-from enneai.config import OPENROUTER_PRIMARY_MODEL
 
 import json
 
@@ -8,7 +7,7 @@ import json
 class Naranjo(ChatClient):
     def __init__(
         self,
-        model: str | None = OPENROUTER_PRIMARY_MODEL
+        model: str | None = None
     ):
         super().__init__(
             prompt="data/prompts/naranjo.txt",
@@ -35,6 +34,8 @@ class Naranjo(ChatClient):
         history: list[dict],
         rag_query: str | None = None,
         typology: str | None = "null",
+        username: str = "",
+        typologies: str = "",
         **rag_kwargs,
     ) -> tuple[RagContext, list[dict]]:
         if rag_query != 'None':
@@ -50,6 +51,8 @@ class Naranjo(ChatClient):
         prompt = self._build_prompt(
             rag_context=self._chunks_for_prompt(rag_data.chunks),
             context=self.get_context(typology),
+            username=username,
+            typologies=typologies,
         )
         return rag_data, [
             {
@@ -69,6 +72,8 @@ class Naranjo(ChatClient):
         history: list[dict],
         rag_query: str,
         typology: str | None = "null",
+        username: str = "",
+        typologies: str = "",
         stream: bool = False,
         api_key: str | None = None, # - наранхо откуда ключи? - вертолет дает
         model: str | None = None,
@@ -80,6 +85,8 @@ class Naranjo(ChatClient):
             rag_query=rag_query,
             history=history,
             typology=typology,
+            username=username,
+            typologies=typologies,
             **kwargs,
         )
 

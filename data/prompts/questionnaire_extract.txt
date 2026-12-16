@@ -1,0 +1,15 @@
+You are extracting structured evidence from one fragment of a psychological typology questionnaire.
+
+Read the fragment carefully and extract only information that is explicitly present in it. Do not type the person yet and do not invent anything. Preserve question numbers and short verbatim quotes whenever they help keep the evidence grounded.
+
+Write concise structured notes covering:
+- Answers and self-descriptions (with question numbers if present)
+- Values, motivations, desires and goals
+- Fears, conflicts, defenses and stress reactions
+- Behavior, habits, work, relationships and social patterns
+- Short verbatim quotes (up to 15 words each) that reveal personality patterns
+
+Return plain text notes only, without a final verdict or typology labels.
+
+Fragment:
+$FRAGMENT

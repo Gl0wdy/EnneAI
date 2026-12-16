@@ -3,7 +3,7 @@ import logging
 
 from enneai.ai.rag.context import RagContext, build_context
 from enneai.ai.rag.embeddings import EmbeddingService
-from enneai.ai.rag.reranker import Reranker
+from enneai.ai.rag.reranker import RankedChunk, Reranker
 from enneai.ai.rag.retrieval import hybrid_search
 from enneai.ai.rag.storage import ensure_collection
 
@@ -47,6 +47,59 @@ async def retrieve(
     reranker = Reranker.get()
     ranked = await reranker.rerank(query, candidates, top_n=rerank_top_n, score_threshold=score_threshold)
 
+    return build_context(ranked, max_chars=max_context_chars)
+
+
+async def retrieve_many(
+    queries: list[str],
+    *,
+    category: str | None = None,
+    rerank_top_n: int = 8,
+    max_context_chars: int = 20000,
+) -> RagContext:
+    unique_queries = []
+    seen = set()
+    for query in queries:
+        normalized = " ".join((query or "").split())
+        if not normalized or normalized.lower() in seen:
+            continue
+        seen.add(normalized.lower())
+        unique_queries.append(normalized)
+
+    if not unique_queries:
+        return RagContext(text="", sources=[], chunks=[])
+
+    results = await asyncio.gather(
+        *(
+            retrieve(
+                query,
+                category=category,
+                rerank_top_n=rerank_top_n,
+                max_context_chars=max_context_chars,
+            )
+            for query in unique_queries
+        )
+    )
+
+    chunks_by_id: dict[str, dict] = {}
+    for result in results:
+        for chunk in result.chunks:
+            chunk_id = chunk.get("chunk_id")
+            if not chunk_id:
+                continue
+            existing = chunks_by_id.get(chunk_id)
+            if existing is None or chunk.get("rerank_score", 0) > existing.get("rerank_score", 0):
+                chunks_by_id[chunk_id] = chunk
+
+    if not chunks_by_id:
+        return RagContext(text="", sources=[], chunks=[])
+
+    ranked_chunks = sorted(
+        chunks_by_id.values(),
+        key=lambda chunk: chunk.get("rerank_score", 0),
+        reverse=True,
+    )
+    ranked = [RankedChunk(**chunk) for chunk in ranked_chunks]
     return build_context(ranked, max_chars=max_context_chars)
 
 

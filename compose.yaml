@@ -18,11 +18,18 @@ services:
       qdrant:
         condition: service_started
       mongo:
-        condition: service_started
+        condition: service_healthy
 
     volumes:
+      - ./src:/app/src
       - ./data:/app/data
       - ./models:/app/models
+
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./src
+          target: /app/src
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -40,9 +47,19 @@ services:
     container_name: enneai-mongo
     restart: unless-stopped
 
+    ports:
+      - "127.0.0.1:27018:27017"
+
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
     volumes:
-      - mongo_storage:/data/db
+      - mongo_storage_v2:/data/db
 
 volumes:
   qdrant_storage:
-  mongo_storage:
+  mongo_storage_v2:

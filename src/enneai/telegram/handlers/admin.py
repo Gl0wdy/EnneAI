@@ -7,6 +7,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery, Message, FSInputFile
 
 from enneai.config import TELEGRAM_ADMIN_ID
+from enneai.ai.llm.settings import (
+	get_primary_model,
+	get_secondary_model,
+	update_model_settings,
+)
 from enneai.db.repositories import (
 	AdminStatsSnapshotRepository,
 	UserMessageRepository,
@@ -46,7 +51,18 @@ async def build_admin_overview() -> str:
 		f'Заполнили профиль: *{active_users}*\n'
 		f'Запросов обработано: *{len(messages)}*\n'
 		f'Осталось запросов: *{requests_left}*\n'
-		f'Ключей: *{keys}*'
+		f'Ключей: *{keys}*\n'
+		f'Основная модель: `{get_primary_model()}`\n'
+		f'Requery модель: `{get_secondary_model()}`'
+	)
+
+
+def build_models_message() -> str:
+	return (
+		'*Модели OpenRouter*\n\n'
+		f'Основная модель: `{get_primary_model()}`\n'
+		f'Requery модель: `{get_secondary_model()}`\n\n'
+		'Изменения применяются сразу для всех пользователей.'
 	)
 
 
@@ -104,6 +120,21 @@ async def admin_callback_handler(callback: CallbackQuery, state: FSMContext, bot
 			await build_users_report(),
 			reply_markup=admin_kb.back_keyboard,
 		)
+	elif action == 'models':
+		await callback.message.edit_text(
+			build_models_message(),
+			reply_markup=admin_kb.models_keyboard,
+		)
+	elif action in ('model:primary', 'model:secondary'):
+		field = action.split(':', 1)[1]
+		await state.set_state(fsm.AdminStates.waiting_for_model)
+		await state.update_data(model_field=field)
+		label = 'основной' if field == 'primary' else 'requery'
+		await callback.message.edit_text(
+			f'Отправьте ID {label} модели OpenRouter одним сообщением '
+			'(например, `openai/gpt-4o-mini`).\nДля отмены отправьте /cancel.',
+			reply_markup=admin_kb.back_keyboard,
+		)
 	elif action == 'infographic':
 		users = await user_rep.get_all()
 		messages = await message_rep.get_all()
@@ -129,7 +160,38 @@ async def admin_callback_handler(callback: CallbackQuery, state: FSMContext, bot
 	await callback.answer()
 
 
-@admin_router.message(fsm.AdminStates.waiting_for_broadcast)
+@admin_router.message(StateFilter(fsm.AdminStates.waiting_for_model))
+async def model_handler(message: Message, state: FSMContext):
+	if message.from_user is None or not is_admin(message.from_user.id):
+		return
+	text = (message.text or '').strip()
+	if text.lower() == '/cancel':
+		await state.clear()
+		await message.answer(build_models_message(), reply_markup=admin_kb.models_keyboard)
+		return
+
+	if not text or any(ch.isspace() for ch in text):
+		await message.answer('Некорректный ID модели. Отправьте модель одним словом без пробелов.')
+		return
+
+	data = await state.get_data()
+	field = data.get('model_field')
+	await state.clear()
+	if field == 'primary':
+		await update_model_settings(primary_model=text)
+	elif field == 'secondary':
+		await update_model_settings(secondary_model=text)
+	else:
+		await message.answer('Не удалось определить, какую модель менять. Попробуйте снова.')
+		return
+
+	await message.answer(
+		f'Модель сохранена: `{text}`\n\n' + build_models_message(),
+		reply_markup=admin_kb.models_keyboard,
+	)
+
+
+@admin_router.message(StateFilter(fsm.AdminStates.waiting_for_broadcast))
 async def broadcast_handler(message: Message, state: FSMContext, bot: Bot):
 	if message.from_user is None or not is_admin(message.from_user.id):
 		return

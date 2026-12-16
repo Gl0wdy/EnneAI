@@ -1,7 +1,14 @@
 from pymongo import AsyncMongoClient
 from beanie import init_beanie
 
-from enneai.db.models import AdminStatsSnapshot, User, UserMessage
+from enneai.db.models import (
+    AdminStatsSnapshot,
+    GlobalSettings,
+    Group,
+    GroupMessage,
+    User,
+    UserMessage,
+)
 
 
 class MongoDB:
@@ -20,7 +27,10 @@ class MongoDB:
             document_models=[
                 User,
                 UserMessage,
+                Group,
+                GroupMessage,
                 AdminStatsSnapshot,
+                GlobalSettings,
             ],
         )
 

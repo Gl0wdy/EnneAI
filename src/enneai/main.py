@@ -15,6 +15,7 @@ from enneai.config import (
 from enneai.db import MongoDB
 from enneai.ai.rag.query import warmup
 from enneai.ai.llm.keys_rotation import KeyRotator
+from enneai.ai.llm.settings import load_model_settings
 
 from enneai.utils.logger import logger
 
@@ -68,6 +69,7 @@ async def main():
         UserMiddleware()
     ) 
     await mongo.init()
+    await load_model_settings()
     system_keys = [key.strip() for key in OPENROUTER_API_KEY.split(',') if key.strip()]
     keychain = KeyRotator(system_keys)
 
