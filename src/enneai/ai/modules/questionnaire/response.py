@@ -209,7 +209,7 @@ class Questionnaire(ChatClient):
             typologies=typologies,
         )
         if stream:
-            return self.get_stream(
+            return await self.get_stream(
                 messages=messages,
                 api_key=api_key,
                 model=model,
