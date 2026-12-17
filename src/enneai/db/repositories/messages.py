@@ -53,5 +53,13 @@ class GroupMessageRepository(TrimmedHistoryMixin, RepositoryABC[GroupMessage]):
     def _owner_filter(self, instance: GroupMessage):
         return self.model.group.id == _link_id(instance.group)
 
+    async def get_history(self, group_id: int, limit: int = 100) -> list[GroupMessage]:
+        messages = await (
+            self.model.find(self.model.group.id == group_id)
+            .sort(+self.model.created_at)
+            .to_list()
+        )
+        return messages[-limit:]
+
     async def clear_history(self, group_id: int) -> None:
         await self.model.find(self.model.group.id == group_id).delete()

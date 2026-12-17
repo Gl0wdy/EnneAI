@@ -267,6 +267,18 @@ async def delete_book(book_id: str) -> None:
     )
 
 
+async def delete_category(category: str) -> None:
+    client = await get_client()
+    await client.delete(
+        collection_name=COLLECTION_NAME,
+        points_selector=qm.FilterSelector(
+            filter=qm.Filter(
+                must=[qm.FieldCondition(key="category", match=qm.MatchValue(value=category))]
+            )
+        ),
+    )
+
+
 async def collection_stats() -> dict[str, Any]:
     client = await get_client()
     info = await client.get_collection(COLLECTION_NAME)

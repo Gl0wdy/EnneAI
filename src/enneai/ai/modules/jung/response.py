@@ -28,10 +28,11 @@ class Jung(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
     ) -> tuple[WebContext, list[dict]]:
         prompt = self.prompt.substitute(
             SUBJECT=web_text or "None",
-            CONTEXT=self.get_context(typology),
+            CONTEXT=context_override if context_override is not None else self.get_context(typology),
             CORR=self.corr,
             USERNAME=username or "Not specified",
             TYPOLOGIES=typologies or "Not specified",
@@ -57,6 +58,7 @@ class Jung(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
         stream: bool = False,
         api_key: str | None = None,
         model: str | None = None,
@@ -70,6 +72,7 @@ class Jung(ChatClient):
             typology=typology,
             username=username,
             typologies=typologies,
+            context_override=context_override,
             **kwargs,
         )
 

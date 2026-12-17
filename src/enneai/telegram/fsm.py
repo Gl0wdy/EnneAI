@@ -9,6 +9,17 @@ class CommandStates(StatesGroup):
 class AdminStates(StatesGroup):
     waiting_for_broadcast = State()
     waiting_for_model = State()
+    waiting_for_admin_id = State()
+    waiting_for_premium = State()
+
+
+class TypologyStates(StatesGroup):
+    waiting_for_name = State()
+    waiting_for_description = State()
+    waiting_for_mode = State()
+    waiting_for_files = State()
+    waiting_for_edit_name = State()
+    waiting_for_edit_description = State()
 
 
 class ProfileStates(StatesGroup):

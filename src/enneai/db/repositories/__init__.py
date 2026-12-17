@@ -3,6 +3,8 @@ from .messages import UserMessageRepository, GroupMessageRepository, GroupMessag
 from .groups import GroupRepository
 from .snapshots import AdminStatsSnapshotRepository
 from .settings import GlobalSettingsRepository
+from .personal import PersonalTypologyRepository
+from .payments import PremiumPaymentRepository
 
 __all__ = [
     "UserRepository",
@@ -11,6 +13,8 @@ __all__ = [
     "GlobalSettingsRepository",
     "GroupRepository",
     "GroupMessageRepository",
+    "PersonalTypologyRepository",
+    "PremiumPaymentRepository",
     "GroupMessage",
     "UserMessage",
 ]

@@ -1,4 +1,5 @@
 from datetime import datetime, date, timedelta, timezone
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 from typing import Literal
 
@@ -22,6 +23,7 @@ class UserSettings(BaseModel):
     system: SYSTEMS = "ennea"
     instructions: str = ""
     requery: bool = True
+    personal_typology_id: str | None = None
 
 
 class UserMessage(Document):
@@ -39,6 +41,11 @@ class UserMessage(Document):
 class User(Document):
     tg_id: int     # telegram id actually
     new: bool = True
+    registered: bool = True
+    is_admin: bool = False
+    premium_until: datetime | None = None
+    premium_plan: str = ""
+    premium_charge_id: str = ""
     username: str
     settings: UserSettings = Field(default_factory=UserSettings)
     typologies: str = ''
@@ -63,12 +70,20 @@ class Group(Document):
     name: str
     bot_aliases: list[str] = Field(default_factory=list)
     floodwait: int = 15
+    reasoning: Literal['low', 'medium', 'high'] = "medium"
+    system: SYSTEMS = "ennea"
     last_request: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "groups"
 
 
 class GroupMessage(UserMessage):
     group: Link[Group]
     reply_message_id: int = 0
+
+    class Settings:
+        name = "group_messages"
 
 
 class AdminStatsSnapshot(Document):
@@ -89,3 +104,33 @@ class GlobalSettings(Document):
 
     class Settings:
         name = "global_settings"
+
+
+class PersonalTypology(Document):
+    id: str = Field(default_factory=lambda: uuid4().hex)
+    owner_id: int
+    name: str
+    description: str = ""
+    mode: Literal["rag", "context"] = "context"
+    is_public: bool = False
+    text: str = ""
+    file_texts: dict[str, str] = Field(default_factory=dict)
+    files: list[str] = Field(default_factory=list)
+    category: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "personal_typologies"
+
+
+class PremiumPayment(Document):
+    id: str = Field(default_factory=lambda: uuid4().hex)
+    user_id: int
+    plan: str
+    stars: int
+    charge_id: str
+    is_test: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "premium_payments"

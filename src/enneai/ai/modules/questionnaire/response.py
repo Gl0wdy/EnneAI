@@ -97,11 +97,12 @@ class QuestionnaireHypothesis(ChatClient):
         typology: str | None,
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
         *,
         api_key: str | None = None,
     ) -> tuple[list[dict], list[str]]:
         prompt = self.prompt.substitute(
-            CONTEXT=self.get_context(typology),
+            CONTEXT=context_override if context_override is not None else self.get_context(typology),
             USERNAME=username or "Not specified",
             TYPOLOGIES=typologies or "Not specified",
             QUESTIONNAIRE=questionnaire,
@@ -175,10 +176,11 @@ class Questionnaire(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
     ) -> list[dict]:
         prompt = self._build_prompt(
             rag_context=rag_data.text or "No retrieved sources.",
-            context=self.get_context(typology),
+            context=context_override if context_override is not None else self.get_context(typology),
             username=username,
             typologies=typologies,
             questionnaire=questionnaire,
@@ -195,6 +197,7 @@ class Questionnaire(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
         stream: bool = False,
         api_key: str | None = None,
         model: str | None = None,
@@ -207,6 +210,7 @@ class Questionnaire(ChatClient):
             typology=typology,
             username=username,
             typologies=typologies,
+            context_override=context_override,
         )
         if stream:
             return await self.get_stream(
@@ -293,6 +297,7 @@ async def hypothesize_questionnaire(
     username: str = "",
     typologies: str = "",
     preferred_key: str | None = None,
+    context_override: str | None = None,
 ) -> tuple[list[dict], list[str]]:
     return await keychain.rotate(
         hypothesis.propose,
@@ -300,6 +305,7 @@ async def hypothesize_questionnaire(
         typology=typology,
         username=username,
         typologies=typologies,
+        context_override=context_override,
         preferred_key=preferred_key,
     )
 
@@ -307,11 +313,17 @@ async def hypothesize_questionnaire(
 async def retrieve_questionnaire_context(
     queries: list[str],
     typology: str | None,
+    *,
+    rag_category: str | None = None,
+    deep: bool = False,
 ) -> RagContext:
-    category = None if not typology or typology == "auto" else typology
+    if rag_category is not None:
+        category = rag_category
+    else:
+        category = None if not typology or typology == "auto" else typology
     return await retrieve_many(
         queries,
         category=category,
-        rerank_top_n=RAG_RERANK_TOP_N,
-        max_context_chars=RAG_CONTEXT_MAX_CHARS,
+        rerank_top_n=12 if deep else RAG_RERANK_TOP_N,
+        max_context_chars=30000 if deep else RAG_CONTEXT_MAX_CHARS,
     )

@@ -36,12 +36,16 @@ class Naranjo(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
+        rag_category: str | None = None,
+        rag_enabled: bool = True,
         **rag_kwargs,
     ) -> tuple[RagContext, list[dict]]:
-        if rag_query != 'None':
+        if rag_query != 'None' and rag_enabled:
+            category = rag_category if rag_category is not None else typology
             rag_data: RagContext = await retrieve(
                 rag_query or query,
-                category=typology,
+                category=category,
                 rerank_top_n=25,
                 **rag_kwargs,
             )
@@ -50,7 +54,7 @@ class Naranjo(ChatClient):
 
         prompt = self._build_prompt(
             rag_context=self._chunks_for_prompt(rag_data.chunks),
-            context=self.get_context(typology),
+            context=context_override if context_override is not None else self.get_context(typology),
             username=username,
             typologies=typologies,
         )
@@ -74,6 +78,9 @@ class Naranjo(ChatClient):
         typology: str | None = "null",
         username: str = "",
         typologies: str = "",
+        context_override: str | None = None,
+        rag_category: str | None = None,
+        rag_enabled: bool = True,
         stream: bool = False,
         api_key: str | None = None, # - наранхо откуда ключи? - вертолет дает
         model: str | None = None,
@@ -87,6 +94,9 @@ class Naranjo(ChatClient):
             typology=typology,
             username=username,
             typologies=typologies,
+            context_override=context_override,
+            rag_category=rag_category,
+            rag_enabled=rag_enabled,
             **kwargs,
         )
 

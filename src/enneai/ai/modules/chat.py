@@ -116,7 +116,12 @@ class ChatClient(abc.ABC):
             reasoning_effort=reasoning_effort, max_tokens=max_tokens
         )
 
-        session = aiohttp.ClientSession()
+        timeout = aiohttp.ClientTimeout(
+            total=None,
+            sock_connect=OPENROUTER_TIMEOUT,
+            sock_read=None,
+        )
+        session = aiohttp.ClientSession(timeout=timeout)
         response = await session.post(OPENROUTER_ENDPOINT, headers=headers, json=payload)
 
         if response.status != 200:
@@ -185,7 +190,12 @@ class ChatClient(abc.ABC):
         headers = self._build_headers(api_key)
         payload = self._build_payload(messages, model=model, stream=False, reasoning=reasoning, reasoning_effort=reasoning_effort, max_tokens=max_tokens)
 
-        async with aiohttp.ClientSession() as session:
+        timeout = aiohttp.ClientTimeout(
+            total=None,
+            sock_connect=OPENROUTER_TIMEOUT,
+            sock_read=None,
+        )
+        async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(OPENROUTER_ENDPOINT, headers=headers, json=payload) as response:
                 result = await response.json()
                 if response.status != 200:
@@ -198,7 +208,8 @@ class ChatClient(abc.ABC):
         typology: str,
         query: str,
         history: list[dict],
-        api_key: str | None = None
+        api_key: str | None = None,
+        context_override: str | None = None,
     ) -> str:
         if not self.requery_prompt.template:
             return query
@@ -207,8 +218,13 @@ class ChatClient(abc.ABC):
             f"{m['role']}: {m['content']}" for m in history
         ) or "(empty)"
 
+        context = (
+            context_override
+            if context_override is not None
+            else self.contexts.get(typology, self.contexts["ennea"])
+        )
         prompt = self.requery_prompt.substitute(
-            CONTEXT=self.contexts[typology],
+            CONTEXT=context,
             HISTORY=history_text
         )
 
