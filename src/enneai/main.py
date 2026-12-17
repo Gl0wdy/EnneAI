@@ -21,7 +21,7 @@ from enneai.utils.logger import logger
 
 
 bot = Bot(
-    token=TELEGRAM_BOT_TOKEN,
+    token=TELEGRAM_DEBUG_TOKEN,
     default=DefaultBotProperties(
         parse_mode="Markdown",
         link_preview_is_disabled=True,
